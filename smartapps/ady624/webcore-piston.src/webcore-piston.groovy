@@ -53,6 +53,8 @@ import java.time.*
 //import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.Semaphore
+import java.util.regex.Pattern
+import java.util.regex.Matcher
 
 import com.hubitat.app.DeviceWrapper
 import com.hubitat.hub.domain.Location
@@ -78,6 +80,17 @@ static Boolean eric(){ return false }
 static Boolean eric1(){ return false }
 
 //#include ady624.webCoRElib1
+
+// Precompiled regex patterns; hoisted from per-call sites so the Pattern is compiled once (at class load)
+// instead of on every invocation. Used via pX.matcher(s).replaceAll(...) / pX.matcher(s).find().
+@Field static final Pattern pNUMCLEAN= ~/[^-\d.eE]/
+@Field static final Pattern pTRAILZERO= ~/(?:\.|(\.\d*?))0+$/
+@Field static final Pattern pTRIMLEFT= ~/^\s+/
+@Field static final Pattern pTRIMRIGHT= ~/\s+$/
+@Field static final Pattern pLOGNEWLINE= ~/(\r\n|\r|\n|\\r\\n|\\r|\\n)+/
+@Field static final Pattern pTZSUFFIX= ~/(\s[A-Z]{3}([+\-]\d{2}:\d{2}|\s\d{4})?$)/
+@Field static final Pattern pTZONLY= ~/\s[A-Z]{3}$/
+@Field static final Pattern pEMOJI= ~/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/
 
 @Field static final String sNL=(String)null
 @Field static final String sSNULL='null'
@@ -1244,7 +1257,7 @@ Map curPState(){
 
 private static String decodeEmoji(String value){
 	if(!value) return sBLK
-	return value.replaceAll(/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/){
+	return value.replaceAll(pEMOJI){
 		m -> URLDecoder.decode( ((String)m[0]).substring(1,13),sUTF8)
 	}
 }
@@ -4786,8 +4799,8 @@ private void scheduleTimer(Map r9,Map timer,Long lastRun=lZ,Boolean myPep){
 
 	//if already scheduled once during run, don't do it again
 	List<Map> schedules=sgetSchedules(sEXST,myPep)
-	Boolean fnd=schedules.find{ Map it -> iMsS(it)==iTD } != null ||
-			sgtSch(r9).find{ Map it -> iMsS(it)==iTD } != null
+	Boolean fnd=schedules.any{ Map it -> iMsS(it)==iTD } ||
+			sgtSch(r9).any{ Map it -> iMsS(it)==iTD }
 	if(fnd){
 		if(lge) myDetail r9,mySt1+'FOUND EXISTING TIMER '+mySt,iN2
 		return
@@ -5006,7 +5019,7 @@ private void scheduleTimer(Map r9,Map timer,Long lastRun=lZ,Boolean myPep){
  * return true if operand has sunrise or sunset
  */
 @CompileStatic
-static Boolean hasPreset(Map oper){ return (oper && sMt(oper)==sS && sMs(oper,sS) in [sSUNSET,sSUNRISE,'midnight','noon']) }
+static Boolean hasPreset(Map oper){ if(!oper || sMt(oper)!=sS) return false; String ps=sMs(oper,sS); return ps==sSUNSET || ps==sSUNRISE || ps=='midnight' || ps=='noon' }
 
 /**
  * Add time (mod DST)
@@ -5061,7 +5074,7 @@ Long evalRO1(Map r9,Map iro,Long dayBasis,Map operoffset,Boolean nextMidN=false)
 	//let's get the at date/time/datetime and offset; this could be 10:00, or noon-10h, sunrise-5hr, midnight+10h, '4/1/2024, 8:00:00PM'
 	Long t1; t1= longEvalExpr(r9,mevaluateOperand(r9,ro,null,false,nextMidN,dayBasis),ty)
 	Long mn= getMidnightTime(r9,Math.max( (dayBasis ?: wnow()),t1))
-	if( !(ty in [sDTIME,sDATE])){ // make a datetime if not already
+	if( !(ty==sDTIME || ty==sDATE)){ // make a datetime if not already
 		t1=addTime(r9,mn,t1,i5)
 	}
 	Long tzadjust; tzadjust= lZ
@@ -9990,8 +10003,9 @@ private static Map<String,String> parseVariableName(String name){
 
 @CompileStatic
 private static String sanitizeVariableName(String name){
-	String rname=name!=sNL ? name.trim().replace(sSPC,sUNDS):sNL
-	return rname
+	if(name==sNL) return sNL
+	String rname=name.trim()
+	return rname.indexOf(sSPC)>=iZ ? rname.replace(sSPC,sUNDS):rname
 }
 
 @CompileStatic
@@ -11433,7 +11447,7 @@ private Map func_trim(Map r9,List<Map> prms){
 private Map func_trimleft(Map r9,List<Map> prms){
 	if(badParams(prms,i1))return rtnErr('trimLeft(value)')
 	String t0=strEvalExpr(r9,prms[iZ])
-	String value=t0.replaceAll('^\\s+',sBLK)
+	String value=pTRIMLEFT.matcher(t0).replaceAll(sBLK)
 	rtnMapS(value)
 }
 private Map func_ltrim(Map r9,List<Map> prms){ return func_trimleft(r9,prms)}
@@ -11443,7 +11457,7 @@ private Map func_ltrim(Map r9,List<Map> prms){ return func_trimleft(r9,prms)}
 private Map func_trimright(Map r9,List<Map> prms){
 	if(badParams(prms,i1))return rtnErr('trimRight(value)')
 	String t0=strEvalExpr(r9,prms[iZ])
-	String value=t0.replaceAll('\\s+$',sBLK)
+	String value=pTRIMRIGHT.matcher(t0).replaceAll(sBLK)
 	rtnMapS(value)
 }
 private Map func_rtrim(Map r9,List<Map> prms){ return func_trimright(r9,prms)}
@@ -11638,7 +11652,7 @@ static Boolean isLiStr(String t, String typ, Integer sz){
 private List listIt(Map r9,List<Map> prms,String t,String typ){
 	def a; a= oMv(prms[iZ])
 	if(t==typ){ //input is a list or map type
-		if(t in [sDYN] && a instanceof String){
+		if(t==sDYN && a instanceof String){
 			String s; s= (String)a
 			if(!stJson1(s) && !stJson(s)) s= sLB+s+sRB
 			if(stJson1(s) || stJson(s)){
@@ -12588,9 +12602,9 @@ private static String encodeURIComponent(value){
 	// which encodes "a+b c" as "a+b%20c" rather than URLEncoder's "a+b+c"
 	String holder='__wc_plus__'
 	return URLEncoder.encode(
-		"${value}".toString().replaceAll('\\+',holder),
+		"${value}".toString().replace('+',holder),
 		sUTF8
-	).replaceAll('\\+','%20').replaceAll(holder,'+')
+	).replace('+','%20').replace(holder,'+')
 }
 
 @CompileStatic
@@ -12611,7 +12625,7 @@ private static Map dataT(ival,String isrcDT){
 	String srcDt; srcDt=isrcDT
 	Boolean isfbd; isfbd=false
 	value=(value instanceof GString)? "$value".toString():value //get rid of GStrings
-	if(srcDt==sNL || srcDt.length()==iZ || srcDt in [sBOOLN,sDYN]){
+	if(srcDt==sNL || srcDt.length()==iZ || srcDt==sBOOLN || srcDt==sDYN){
 		if(value instanceof List)srcDt=sDEV
 		else if(value instanceof Boolean)srcDt=sBOOLN
 		else if(value instanceof String)srcDt=sSTR
@@ -12686,7 +12700,7 @@ private String scast(Map r9,v){
 	if(v instanceof Boolean) return (Boolean)v ? sTRUE:sFALSE
 	if(v instanceof Double){
 		// strip trailing zeroes (same as cast sSTR/sDEC path)
-		return v.toString().replaceFirst(/(?:\.|(\.\d*?))0+$/,'$1')
+		return pTRAILZERO.matcher(v.toString()).replaceFirst('$1')
 	}
 	if(v instanceof GString) return v.toString()
 	Map rr=dataT(v,sNL)
@@ -12702,7 +12716,7 @@ private static com_cast(ival,String dataType,String srcDt){
 		case sDEC:
 			switch(srcDt){
 				case sSTR:
-					String s=((String)value).replaceAll(/[^-\d.eE]/,sBLK)
+					String s=pNUMCLEAN.matcher((String)value).replaceAll(sBLK)
 					if(s.isDouble() || s.isFloat())
 						return s.toDouble()
 					if(s.isLong())
@@ -12724,7 +12738,7 @@ private static com_cast(ival,String dataType,String srcDt){
 		case sINT:
 			switch(srcDt){
 				case sSTR:
-					String s=((String)value).replaceAll(/[^-\d.eE]/,sBLK)
+					String s=pNUMCLEAN.matcher((String)value).replaceAll(sBLK)
 					if(s.isInteger())
 						return s.toInteger()
 					if(s.isFloat())
@@ -12759,7 +12773,7 @@ private static com_cast(ival,String dataType,String srcDt){
 		case sLONG:
 			switch(srcDt){
 				case sSTR:
-					String s=((String)value).replaceAll(/[^-\d.eE]/,sBLK)
+					String s=pNUMCLEAN.matcher((String)value).replaceAll(sBLK)
 					if(s.isLong() || s.isInteger())
 						return s.toLong()
 					if(s.isFloat())
@@ -12812,7 +12826,7 @@ private Object cast(Map r9,ival,String dataTT,String isrcDT=sNL){
 				case sBOOLN: return value ? sTRUE:sFALSE
 				case sDEC:
 					// strip trailing zeroes (e.g. 5.00 to 5 and 5.030 to 5.03)
-					return value.toString().replaceFirst(/(?:\.|(\.\d*?))0+$/,'$1')
+					return pTRAILZERO.matcher(value.toString()).replaceFirst('$1')
 				case sINT:
 				case sLONG: break
 				case sTIME: return formatLocalTime(r9,value,'h:mm:ss a z')
@@ -12839,7 +12853,7 @@ private Object cast(Map r9,ival,String dataTT,String isrcDT=sNL){
 		case sDATE:
 		case sDTIME:
 			Long d
-			if(srcDt in [sTIME,sLONG,sINT,sDEC]){
+			if(srcDt==sTIME || srcDt==sLONG || srcDt==sINT || srcDt==sDEC){
 				d=((Number)value).toLong()
 				if(d<lMSDAY) value=gtWCTimeToday(r9,d)
 				else value=d
@@ -12978,8 +12992,7 @@ private Long stringToTime(Map r9,dateOrTimeOrString){
 			n=i5
 			try{
 				String tt=sdate
-				def regex1=/Z/
-				String tt0=tt.replaceAll(regex1," -0000")
+				String tt0=tt.replace('Z'," -0000")
 				res=(new Date()).parse("yyyy-MM-dd'T'HH:mm z",tt0).getTime()
 			}catch(ignored){ res=lnull }
 		}
@@ -13018,7 +13031,7 @@ private Long stringToTime(Map r9,dateOrTimeOrString){
 			try{
 				//get unix time
 				//if(!(sdate =~ /(\s[A-Z]{3}([+\-][0-9]{2}:[0-9]{2}|\s[0-9]{4})?$)/)){
-				if(!(sdate =~ /(\s[A-Z]{3}([+\-]\d{2}:\d{2}|\s\d{4})?$)/)){
+				if(!pTZSUFFIX.matcher(sdate).find()){
 					Long newDate=(new Date()).parse(sdate+sSPC+formatLocalTime(r9,wnow(),'Z'))
 					res=newDate
 				}
@@ -13032,7 +13045,7 @@ private Long stringToTime(Map r9,dateOrTimeOrString){
 				tz=rTZ(r9)
 				String nsdate,t0
 				nsdate=sdate
-				if(nsdate =~ /\s[A-Z]{3}$/){ // is not the timezone, strings like CET are not unique.
+				if(pTZONLY.matcher(nsdate).find()){ // is not the timezone, strings like CET are not unique.
 					try{
 						tz=TimeZone.getTimeZone(nsdate[-i3..-i1])
 						nsdate=nsdate[iZ..nsdate.size()-i3].trim()
@@ -13046,10 +13059,10 @@ private Long stringToTime(Map r9,dateOrTimeOrString){
 				hasAM=false
 				hasPM=false
 				if(t0.endsWith('a.m.')){
-					t0=t0.replaceAll('a\\.m\\.','am')
+					t0=t0.replace('a.m.','am')
 				}
 				if(t0.endsWith('p.m.')){
-					t0=t0.replaceAll('p\\.m\\.','pm')
+					t0=t0.replace('p.m.','pm')
 				}
 				if(t0.endsWith('am')){
 					hasMeridian=true
@@ -13285,7 +13298,7 @@ private Map log(message,Map r9,Integer shift=iN2,Exception err=null,String cmd=s
 		Boolean hasErr=(merr!=null && !!merr)
 		Boolean didTrunc; didTrunc = false
 		if(svLog && r9[sLOGS] instanceof List){
-			myMsg=myMsg.replaceAll(/(\r\n|\r|\n|\\r\\n|\\r|\\n)+/,"\r")
+			myMsg=pLOGNEWLINE.matcher(myMsg).replaceAll("\r")
 			if(myMsg.size()>1024){
 				myMsg=myMsg[iZ..1023]+'...[TRUNCATED]'
 				didTrunc = true
@@ -13305,7 +13318,7 @@ private Map log(message,Map r9,Integer shift=iN2,Exception err=null,String cmd=s
 		}
 		String myPad=sSPC
 		if(hasErr) myMsg+="$merr".toString()
-		if((mcmd in [sERROR,sWARN]) || hasErr || force || !svLog || bIs(r9,sLOGHE) || isEric(r9)) doLog(mcmd, myPad+prefix+sSPC+myMsg, didTrunc)
+		if((mcmd==sERROR || mcmd==sWARN) || hasErr || force || !svLog || bIs(r9,sLOGHE) || isEric(r9)) doLog(mcmd, myPad+prefix+sSPC+myMsg, didTrunc)
 	}else doLog(mcmd,myMsg)
 	return [:]
 }
@@ -13330,7 +13343,7 @@ void doLog(String mcmd, String msg, Boolean didTrunc=false){
 			clr= sCLRRED
 	}
 	String myMsg
-	myMsg= msg.replaceAll(sLTH, '&lt;').replaceAll(sGTH, '&gt;')
+	myMsg= msg.replace(sLTH, '&lt;').replace(sGTH, '&gt;')
 	if(!didTrunc && myMsg.size()>600) myMsg=myMsg[iZ..599]+'...[TRUNCATED at doLog]'
 	log."$mcmd" span(myMsg,clr)
 }
