@@ -49,6 +49,16 @@
                 "appSettings": {},
                 "version": "0.2.102.20180116",
                 "optional": false
+            },
+            {
+                "name": "webCoRE MCP Server",
+                "iconUrl": "https://cdn.rawgit.com/ady624/webCoRE/master/resources/icons/app-CoRE.png",
+                "published": true,
+                "oAuth": true,
+                "appUrl": "smartapps/ady624/webcore-mcp.src/webcore-mcp.groovy",
+                "appSettings": {},
+                "version": "0.1.0",
+                "optional": true
             }
         ]
     },
