@@ -345,8 +345,8 @@ private static Boolean graphsOn(){ return true }
 
 // Precompiled regex patterns; hoisted from per-call sites so the Pattern is compiled once (at class load)
 // instead of on every invocation. Used via pX.matcher(s).replaceAll(...).
-@Field static final Pattern pNORMSPAN=~/ <span style.*$/
-@Field static final Pattern pEMOJI=~/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/
+@Field static final Pattern pNORMSPAN= ~/ <span style.*$/
+@Field static final Pattern pEMOJI= ~/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/
 
 /** m.string */
 @CompileStatic
