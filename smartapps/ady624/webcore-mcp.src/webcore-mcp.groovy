@@ -19,7 +19,7 @@ import java.util.concurrent.Semaphore
 @Field static final String BRIDGE_VERSION='1.0'
 @Field static final String MODERN_PROTOCOL='2026-07-28'
 @Field static final String LEGACY_PROTOCOL='2025-11-25'
-@Field static final List<String> SUPPORTED_PROTOCOLS=[MODERN_PROTOCOL, LEGACY_PROTOCOL]
+@Field static final List<String> SUPPORTED_PROTOCOLS=['2026-07-28', '2025-11-25']
 @Field static final Integer MAX_REQUEST_BYTES=96 * 1024
 @Field static final Integer MAX_RESPONSE_BYTES=90 * 1024
 @Field static final Integer MAX_SPEC_DEPTH=32
@@ -35,6 +35,9 @@ definition(
 	description: 'Model Context Protocol companion for webCoRE',
 	parent: 'ady624:webCoRE',
 	category: 'Convenience',
+	iconUrl: 'https://cdn.jsdelivr.net/gh/imnotbob/webCoRE@hubitat-patches/resources/icons/app-CoRE.png',
+	iconX2Url: 'https://cdn.jsdelivr.net/gh/imnotbob/webCoRE@hubitat-patches/resources/icons/app-CoRE@2x.png',
+	iconX3Url: 'https://cdn.jsdelivr.net/gh/imnotbob/webCoRE@hubitat-patches/resources/icons/app-CoRE@3x.png',
 	documentationLink: 'https://wiki.webcore.co',
 	importUrl: 'https://raw.githubusercontent.com/imnotbob/webCoRE/hubitat-patches/smartapps/ady624/webcore-mcp.src/webcore-mcp.groovy'
 )
