@@ -960,7 +960,7 @@ private Map compileOperand(def value, String path, List<Map> diagnostics, Map co
 	counter.nodes=(counter.nodes ?: 0) + 1
 	if(depth > MAX_SPEC_DEPTH) {
 		addDiagnostic(diagnostics, 'error', 'SPEC_DEPTH_EXCEEDED', path, "Maximum nesting depth is ${MAX_SPEC_DEPTH}")
-		return [:]
+		return invalidOperand()
 	}
 	if(!(value instanceof Map)) value=[kind: 'constant', value: value]
 	Map operand=(Map)value
@@ -999,13 +999,18 @@ private Map compileOperand(def value, String path, List<Map> diagnostics, Map co
 		case 'expression':
 			if(!(operand.nativeExpression instanceof Map)) {
 				addDiagnostic(diagnostics, 'error', 'EXPRESSION_NATIVE_TREE_REQUIRED', path, 'Initial implementation requires nativeExpression for expression operands; string expression compilation is the next implementation phase')
-				return [:]
+				return invalidOperand()
 			}
 			return [t: 'e', e: (operand.source ?: '').toString(), vt: (operand.dataType ?: 'dynamic').toString(), exp: deepCopy((Map)operand.nativeExpression)]
 		default:
 			addDiagnostic(diagnostics, 'error', 'OPERAND_KIND_UNSUPPORTED', "${path}/kind", "Unsupported operand kind: ${kind}")
-			return [:]
+			return invalidOperand()
 	}
+}
+
+
+private static Map invalidOperand() {
+	return [t: 'c', c: '', vt: 'dynamic', exp: literalExpression('', 'dynamic')]
 }
 
 
@@ -1124,7 +1129,7 @@ private static Map pistonSpecReference() {
 
 private Map initializeResult(Map params) {
 	String requested=(params.protocolVersion ?: LEGACY_PROTOCOL).toString()
-	String selected=requested == LEGACY_PROTOCOL ? LEGACY_PROTOCOL : LEGACY_PROTOCOL
+	String selected=SUPPORTED_PROTOCOLS.contains(requested) ? requested : LEGACY_PROTOCOL
 	return [
 		protocolVersion: selected,
 		capabilities: serverCapabilities(),
