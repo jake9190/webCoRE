@@ -796,8 +796,17 @@ def pageMcpSettings(){
 		}
 
 		section("Parent-owned device boundary"){
-			paragraph "These devices are the maximum pool MCP may add to webCoRE. Selecting a device here does not make it available to pistons until MCP adds it to the dedicated grant below."
-			input "mcpManageableDevices", "capability.*", multiple: true, (sTIT): "Devices MCP may manage", (sREQ): false
+			input "mcpManageAllDevices", sBOOL, (sTIT): "Allow MCP to manage all webCoRE-authorized devices?", (sDESC): "MCP may manage any device already available to webCoRE, without selecting individually", defaultValue: false, submitOnChange: true, (sREQ): true
+			if(!gtSetB('mcpManageAllDevices')){
+				paragraph "These devices are the maximum pool MCP may add to webCoRE. Selecting a device here does not make it available to pistons until MCP adds it to the dedicated grant below."
+				input "mcpManageableDevices", "capability.*", multiple: true, (sTIT): "Devices MCP may manage", (sREQ): false
+			}else{
+				paragraph "MCP may manage any device already available to webCoRE (the union of all devices selected on the Available Devices page). Individual selection is disabled while this is on."
+			}
+		}
+
+		section("MCP device grant"){
+			paragraph "This is the dedicated grant MCP controls. Devices listed here are actively enabled for webCoRE pistons. MCP adds or removes devices from this grant (only from within the manageable pool above); you may also adjust it manually here."
 			input "dev:mcp", "capability.*", multiple: true, (sTIT): "Devices currently enabled by MCP", (sREQ): false
 		}
 
@@ -4218,6 +4227,9 @@ Map mcpDispatch(String childId,String token,String operation,Map args=[:]){
 			case 'piston.create':
 				if(!features.author) return mcpDenied(operation)
 				return mcpCreatePiston(args)
+			case 'piston.update':
+				if(!features.author) return mcpDenied(operation)
+				return mcpUpdatePiston(args)
 			case 'piston.execute':
 				if(!features.execute) return mcpDenied(operation)
 				return mcpExecutePiston(args)
@@ -4284,9 +4296,19 @@ private List<DeviceWrapper> mcpDevicesFromSetting(String settingName){
 	return (List<DeviceWrapper>)values.findAll{ it instanceof DeviceWrapper }
 }
 
+// The pool of devices MCP is permitted to manage. When mcpManageAllDevices is on, this is every
+// device already available to webCoRE; otherwise it is the explicit mcpManageableDevices selection.
+private List<DeviceWrapper> mcpManageablePool(){
+	if(gtSetB('mcpManageAllDevices')==true){
+		Map<String,DeviceWrapper> authorized=(Map<String,DeviceWrapper>)listAvailableDevices(true)
+		return authorized.values().toList()
+	}
+	return mcpDevicesFromSetting('mcpManageableDevices')
+}
+
 private Map mcpDeviceListDto(Boolean details,def requestedOffset=iZ,def requestedLimit=50){
 	Map<String,DeviceWrapper> authorized=(Map<String,DeviceWrapper>)listAvailableDevices(true)
-	List<DeviceWrapper> manageable=mcpDevicesFromSetting('mcpManageableDevices')
+	List<DeviceWrapper> manageable=mcpManageablePool()
 	List<DeviceWrapper> mcpGranted=mcpDevicesFromSetting('dev:mcp')
 	Map<String,DeviceWrapper> all=[:]
 	for(DeviceWrapper dev in manageable+authorized.values().toList()) if(dev!=null) all[dev.id.toString()]=dev
@@ -4323,7 +4345,7 @@ private Map mcpUpdateDeviceGrant(Map args){
 	String action=args?.action?.toString()
 	List<String> requested=args?.deviceIds instanceof List ? ((List)args.deviceIds).collect{ it?.toString() }.findAll{ it }:[]
 	if(!(action in ['enable_for_webcore','disable_mcp_grant']) || !requested) return mcpErr('DEVICE_GRANT_INPUT_INVALID','action and at least one deviceIds entry are required')
-	List<DeviceWrapper> manageable=mcpDevicesFromSetting('mcpManageableDevices')
+	List<DeviceWrapper> manageable=mcpManageablePool()
 	List<DeviceWrapper> granted=mcpDevicesFromSetting('dev:mcp')
 	Map<String,DeviceWrapper> manageableByHash=manageable.collectEntries{ DeviceWrapper dev -> [(hashId(dev.id)):dev] }
 	Map<String,DeviceWrapper> grantedByHash=granted.collectEntries{ DeviceWrapper dev -> [(hashId(dev.id)):dev] }
@@ -4491,6 +4513,45 @@ private Map mcpCreatePiston(Map args){
 			try{ app.deleteChildApp(piston.id) }catch(ignored){}
 		}
 		return mcpErr('PISTON_CREATE_FAILED',"Unable to create piston ${name}")
+	}
+}
+
+private Map mcpUpdatePiston(Map args){
+	String pistonId=args?.pistonId?.toString()
+	if(!pistonId) return mcpErr('PISTON_ID_REQUIRED','pistonId is required')
+	Map definition=args?.definition instanceof Map ? (Map)args.definition:null
+	Map validation=mcpValidateDefinition(definition)
+	if(!validation.valid) return mcpErr('PISTON_INVALID','Piston validation failed',validation.diagnostics)
+	InstalledAppWrapper piston=findPiston(pistonId)
+	if(!piston) return mcpErr('PISTON_NOT_FOUND','Piston not found')
+	String idempotencyKey=args?.idempotencyKey?.toString()
+	String recordKey=idempotencyKey ? "update:${pistonId}:${idempotencyKey}".toString():null
+	String requestHash=generateMD5_A(JsonOutput.toJson(definition))
+	Map idempotency=mcpIdempotencyRecords()
+	if(recordKey && idempotency[recordKey]){
+		Map previous=(Map)idempotency[recordKey]
+		if(previous.requestHash!=requestHash) return mcpErr('IDEMPOTENCY_KEY_REUSED','The update idempotency key was already used with different piston logic')
+		return [ok:true,data:previous.findAll{ key,ignored -> !(key in ['timestamp','requestHash']) }+[idempotentReplay:true]]
+	}
+	String name=definition[sN].toString()
+	String curLabel=(String)piston.label
+	if(name && name!=curLabel && gtCachedchildApps(sAppId()).any{ Map child -> (sMs(child,'nlabel') ?: sMs(child,'label'))==name }) return mcpErr('PISTON_NAME_IN_USE',"A piston named ${name} already exists")
+	try{
+		Map chunks=mcpPistonChunks(definition)
+		Map saved=(Map)piston.setup((LinkedHashMap)new JsonSlurper().parseText(JsonOutput.toJson(definition)),chunks)
+		if(!saved) throw new IllegalStateException('Piston setup returned no result')
+		if(saved.rtData){ updateRunTimeData((Map)saved.rtData); saved.rtData=null }
+		if(args?.category!=null) piston.setCategory(args.category.toString())
+		invalidatePistonCaches(sAppId(),null,'MCP piston update')
+		wrunIn(21,'broadcastPistonList')
+		Map data=[id:pistonId,name:name,active:saved[sACT],build:saved[sBLD],modified:saved[sMODFD],etag:generateMD5_A(JsonOutput.toJson(definition))]
+		if(recordKey){
+			idempotency[recordKey]=data+[timestamp:wnow(),requestHash:requestHash]
+			state.mcpIdempotency=idempotency
+		}
+		return [ok:true,data:data]
+	}catch(e){
+		return mcpErr('PISTON_UPDATE_FAILED',"Unable to update piston ${name}")
 	}
 }
 
