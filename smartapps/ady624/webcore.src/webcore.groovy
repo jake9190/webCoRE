@@ -228,6 +228,8 @@ import groovy.transform.CompileStatic
 import groovy.transform.Field
 import java.security.MessageDigest
 import java.util.concurrent.Semaphore
+import java.util.regex.Pattern
+import java.util.regex.Matcher
 import java.util.zip.GZIPOutputStream
 
 import com.hubitat.hub.domain.Location
@@ -340,6 +342,11 @@ private static Boolean graphsOn(){ return true }
 @Field static final String sZ='z'
 
 @Field static final String sLCLFS='localFuelStreams'
+
+// Precompiled regex patterns; hoisted from per-call sites so the Pattern is compiled once (at class load)
+// instead of on every invocation. Used via pX.matcher(s).replaceAll(...).
+@Field static final Pattern pNORMSPAN= ~/ <span style.*$/
+@Field static final Pattern pEMOJI= ~/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/
 
 /** m.string */
 @CompileStatic
@@ -1632,8 +1639,7 @@ private static String normalizeLabel(pisN){
 }
 
 private static String normalizeString(String s){
-	String regex=' <span style.*$'
-	String t0=s.replaceAll(regex, sBLK)
+	String t0=pNORMSPAN.matcher(s).replaceAll(sBLK)
 	return t0!=sNL ? t0 : s
 }
 
@@ -2329,7 +2335,7 @@ private api_intf_dashboard_piston_backup(){
 
 private String decodeEmoji(String value){
 	if(!value) return sBLK
-	return value.replaceAll(/(\:%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}%[0-9A-F]{2}\:)/){
+	return value.replaceAll(pEMOJI){
 		m -> URLDecoder.decode( ((String)m[0]).substring(1, 13), sUTF8)
 	}
 }
@@ -4972,7 +4978,7 @@ void doLog(String mcmd, String msg){
 		default:
 			clr= sCLRRED
 	}
-	String myMsg= msg.replaceAll(sLTH, '&lt;').replaceAll(sGTH, '&gt;')
+	String myMsg= msg.replace(sLTH, '&lt;').replace(sGTH, '&gt;')
 	log."$mcmd" span(myMsg,clr)
 }
 
