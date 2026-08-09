@@ -4309,7 +4309,7 @@ private Map mcpDeviceListDto(Boolean details,def requestedOffset=iZ,def requeste
 			item.values=((List<Attribute>)dev.getSupportedAttributes()).unique{ (String)it.name }.collectEntries{ Attribute attr ->
 				def value
 				try{ value=dev.currentValue((String)attr.name) }catch(ignored){ value=null }
-				[(String)attr.name:value]
+				[((String)attr.name):value]
 			}
 		}
 		result.push(item)
